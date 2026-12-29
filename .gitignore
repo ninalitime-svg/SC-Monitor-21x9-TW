@@ -1,0 +1,29 @@
+# 個人黑匣子遊玩紀錄（含角色名稱、地點與操作紀錄）
+blackbox/
+
+# Python 快取、虛擬環境與封裝建置產物
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+build/
+dist/
+*.spec
+*.zip
+
+# 個人裝置設定（含裝置 ID、區網 IP 與遊戲目錄，啟動時自動生成）
+data/config.json
+
+# 本機 Data.p4k 索引快取與解包產生之 CIG 3D 模型（不可再散布，請由本機 Data.p4k 按需生成）
+data/p4k_mesh_index.json
+frontend/models/**/*.glb
+!frontend/models/**/.gitkeep
+custom_models/**/*.glb
+!custom_models/.gitkeep
+
+# 系統與編輯器暫存檔
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/

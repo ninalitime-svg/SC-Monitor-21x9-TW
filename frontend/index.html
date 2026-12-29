@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#03060d" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2303060d'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%233be2ff' stroke-width='2.5'/%3E%3Cpath d='M16 6v20M6 16h20' stroke='%23ffb13b' stroke-width='1.8'/%3E%3C/svg%3E" />
+  <title>星際公民 桌機第二螢幕 21:9 純顯示監控台</title>
+  <link rel="stylesheet" href="/css/monitor.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three.module.min.js"
+      }
+    }
+  </script>
+</head>
+<body data-view="flight">
+  <div class="app-shell">
+    <!-- 頂部固定常駐極細功能選項列 -->
+    <nav class="fixed-toolbar" id="fixedToolbar" aria-label="監控台常駐功能列">
+      <div class="ht-group">
+        <div class="seg-group" role="tablist" aria-label="監控視圖">
+          <button class="seg-btn active" id="tabFlight" data-view-target="flight">飛航監控</button>
+          <button class="seg-btn" id="tabPilot" data-view-target="pilot">步戰裝配</button>
+        </div>
+        <label class="chk-pill" title="入座自動切換飛航監控，離座自動切換步戰裝配">
+          <input type="checkbox" id="chkAutoFollow" checked />
+          <span>自動跟隨</span>
+        </label>
+        <span class="conn-dot" id="connDot"></span>
+        <span class="conn-mini-txt" id="connBadge">準備中</span>
+      </div>
+
+      <div class="ht-group">
+        <div class="font-scale-group" title="調整全局字體縮放比例（80%～140%）">
+          <button class="mini-btn fs-btn" id="btnFontDec">A-</button>
+          <span class="fs-readout" id="valFontScale">100%</span>
+          <button class="mini-btn fs-btn" id="btnFontInc">A+</button>
+        </div>
+        <button class="mini-btn" id="btnNextScene" title="手動預覽下一張動態場景背景圖">切換場景預覽</button>
+        <span class="ht-scene-tag" id="sceneStatusTag">場景：深空星河</span>
+        <div class="flight-only-tools" id="flightTools">
+          <button class="mini-btn active" id="btnHudFollow" title="鎖定遊戲 HUD 俯視角度或自由旋轉">HUD 跟隨</button>
+          <button class="mini-btn" id="btnHoloReset" title="重置 3D 攝影機視角">重置視角</button>
+          <button class="mini-btn active" id="btnHoloEdges" title="切換 3D 裝甲折角稜線">稜線</button>
+        </div>
+      </div>
+
+      <div class="ht-group">
+        <span class="tb-univ-clock" id="tbUniverseClock" title="遊戲內宇宙日期">宇宙 ----.--.--</span>
+        <button class="mini-btn" id="btnLanQr" title="顯示同 Wi-Fi／行動熱點掃碼連線 QR Code（純顯示唯讀）">手機／平板 QR</button>
+        <button class="mini-btn" id="btnConnectModal">連線設定</button>
+        <button class="mini-btn" id="btnFullscreen">全螢幕</button>
+      </div>
+    </nav>
+
+    <!-- 主視覺舞台區 -->
+    <div class="stage-workspace">
+      <!-- 左側動態座標背景圖（雙層淡入淡出，大幅開闊左上風景窗） -->
+      <div class="scene-bg-stage" aria-hidden="true">
+        <div class="scene-layer active" id="sceneLayerA"></div>
+        <div class="scene-layer" id="sceneLayerB"></div>
+        <div class="scene-mask"></div>
+      </div>
+
+      <!-- 情境視覺特效圖層（純 GPU 合成，平常靜止 0% 耗能：紅警脈衝 / 量子流線 / 步戰環境邊光） -->
+      <div class="fx-qt-warp" id="fxQtWarp" aria-hidden="true">
+        <span class="qt-streak s1"></span>
+        <span class="qt-streak s2"></span>
+        <span class="qt-streak s3"></span>
+        <span class="qt-streak s4"></span>
+      </div>
+      <div class="fx-edge-aura" id="fxEdgeAura" aria-hidden="true"></div>
+      <div class="fx-alert-banner hidden" id="fxAlertBanner" role="status" aria-live="polite">
+        <span class="fx-alert-dot"></span>
+        <span id="fxAlertText">紅警警告</span>
+      </div>
+      <!-- 管轄區／安全區切換提示條（J） -->
+      <div class="fx-zone-banner" id="fxZoneBanner" role="status" aria-live="polite">
+        <span class="fz-tag" id="fzTag">區域切換</span>
+        <span id="fzText">進入安全區</span>
+      </div>
+
+      <!-- ======================== 視圖一：艦船飛航 ======================== -->
+      <main class="view-panel flight-view" id="viewFlight">
+        <!-- 底層 1：大幅往下延伸的 S 型雙折紫藍厚弧＋加長版右上雙層紫金斜條＋縮半下移艦名外框＋左下琥珀底座 -->
+        <svg class="swoop-svg flight-swoop-svg" viewBox="0 0 1920 1000" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="fSwoopPurple" x1="0%" y1="100%" x2="95%" y2="0%">
+              <stop offset="0%" stop-color="#7c4dff" />
+              <stop offset="45%" stop-color="#9d6bff" />
+              <stop offset="82%" stop-color="#b485ff" />
+              <stop offset="100%" stop-color="#7aa2ff" />
+            </linearGradient>
+            <linearGradient id="fTopPurpleBar" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#8b5cf6" />
+              <stop offset="55%" stop-color="#c084fc" />
+              <stop offset="100%" stop-color="#f472b6" />
+            </linearGradient>
+            <linearGradient id="fTopAmberBar" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#ff9f1c" />
+              <stop offset="50%" stop-color="#ffb838" />
+              <stop offset="100%" stop-color="#ffd166" />
+            </linearGradient>
+            <linearGradient id="fBaseAmber" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#ffb732" />
+              <stop offset="65%" stop-color="#ff941a" />
+              <stop offset="100%" stop-color="#f97316" />
+            </linearGradient>
+            <linearGradient id="fShipCapsuleStroke" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#3be2ff" />
+              <stop offset="55%" stop-color="#8b5cf6" />
+              <stop offset="100%" stop-color="#3be2ff" />
+            </linearGradient>
+            <linearGradient id="fInnerFadeBg" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#040812" stop-opacity="0.22" />
+              <stop offset="28%" stop-color="#040812" stop-opacity="0.38" />
+              <stop offset="55%" stop-color="#040812" stop-opacity="0.72" />
+              <stop offset="76%" stop-color="#040812" stop-opacity="0.92" />
+              <stop offset="100%" stop-color="#040812" stop-opacity="0.95" />
+            </linearGradient>
+          </defs>
+
+          <!-- S 型弧線內側水平漸層底襯（左半輕透延伸動態風景，往中間平滑淡化收黑） -->
+          <path d="M 630 0 L 1920 0 L 1920 1000 L 58 1000
+                   C 28 992, 16 962, 18 908
+                   L 54 554
+                   C 76 472, 100 396, 126 338
+                   C 146 290, 178 276, 236 276
+                   L 444 276
+                   C 486 276, 512 262, 532 226
+                   L 630 0 Z"
+                fill="url(#fInnerFadeBg)" />
+
+          <!-- 左上往下大幅延伸彎曲的「S 型雙折紫藍厚弧帶」（對齊黃色向下箭頭） -->
+          <path d="M 594 0
+                   L 504 212
+                   C 488 240, 466 248, 428 248
+                   L 228 248
+                   C 162 248, 122 272, 98 330
+                   C 72 392, 48 474, 24 560
+                   L 56 560
+                   C 78 474, 102 396, 126 338
+                   C 146 290, 178 278, 236 278
+                   L 442 278
+                   C 486 278, 512 264, 532 228
+                   L 630 0 Z"
+                fill="url(#fSwoopPurple)" />
+          <path d="M 62 558
+                   C 84 474, 108 396, 132 340
+                   C 152 294, 182 284, 238 284
+                   L 444 284
+                   C 490 284, 516 268, 538 230
+                   L 636 0"
+                fill="none" stroke="#3be2ff" stroke-width="2.2" opacity="0.72" />
+
+          <!-- 往右、往下移並縮小 1/2 高度的艦名艙段包覆外框（緊靠在飛行狀態與船體完整性正上方） -->
+          <path d="M 164 298
+                   L 526 298
+                   C 544 298, 552 310, 546 330
+                   L 528 394
+                   C 522 410, 508 418, 486 418
+                   L 136 418
+                   C 118 418, 110 406, 116 386
+                   L 134 322
+                   C 140 306, 150 298, 164 298 Z"
+                fill="rgba(8, 16, 32, 0.76)" stroke="url(#fShipCapsuleStroke)" stroke-width="2.2" opacity="0.94" />
+
+          <!-- 加長版頂部右上「雙層紫粉＋琥珀金斜角條紋」（向右大幅延伸至 x=1476 緊接右上時間） -->
+          <path d="M 936 78
+                   L 1048 78
+                   C 1060 78, 1068 74, 1076 62
+                   L 1106 20
+                   C 1112 12, 1120 10, 1132 10
+                   L 1468 10
+                   C 1474 10, 1478 14, 1478 19
+                   C 1478 24, 1474 27, 1468 27
+                   L 1128 27
+                   C 1120 27, 1114 30, 1108 38
+                   L 1078 76
+                   C 1070 84, 1062 86, 1048 86
+                   L 936 86 Z"
+                fill="url(#fTopPurpleBar)" />
+          <path d="M 1088 86
+                   L 1118 44
+                   C 1124 36, 1132 34, 1144 34
+                   L 1468 34
+                   C 1474 34, 1478 38, 1478 44
+                   C 1478 50, 1474 54, 1468 54
+                   L 1146 54
+                   C 1136 54, 1130 58, 1122 70
+                   L 1110 86 Z"
+                fill="url(#fTopAmberBar)" />
+          <line x1="636" y1="84" x2="930" y2="84" stroke="rgba(59, 226, 255, 0.35)" stroke-width="2" />
+
+          <!-- 左下琥珀金斜切護翼（無縫銜接上方紫色曲線尾端 y=546）＋底部梯形底座 -->
+          <path d="M 22 564
+                   L 54 546
+                   L 24 916
+                   C 22 952, 36 968, 72 970
+                   L 578 970
+                   L 594 946
+                   L 706 946
+                   L 688 988
+                   L 56 988
+                   C 16 988, 2 966, 4 918 Z"
+                fill="url(#fBaseAmber)" opacity="0.96" />
+          <rect x="718" y="980" width="440" height="5" rx="2.5" fill="#9f7aff" opacity="0.86" />
+          <rect x="1170" y="980" width="430" height="5" rx="2.5" fill="#3be2ff" opacity="0.78" />
+          <rect x="1612" y="980" width="290" height="5" rx="2.5" fill="#ffb13b" opacity="0.85" />
+        </svg>
+
+        <!-- 底層 2：無圓框大尺寸 3D 飛船背景全像圖層 -->
+        <div class="bg-holo-ship" id="zeusStageHost" title="拖曳 360 度檢視｜滾輪縮放｜雙擊復位"></div>
+
+        <!-- 前景頂部列：左上標題往右移；右上時間與效能大字緊接加長雙色條 -->
+        <header class="f-topbar">
+          <div class="ft-brand">
+            <div class="brand-title">艦船飛行 <span>// FLIGHT MODE</span></div>
+          </div>
+
+          <div class="ft-loc-wrap">
+            <svg class="loc-pin-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5.5z"/></svg>
+            <span class="ft-loc" id="fLocPath">尚未取得星域</span>
+            <span class="law-pill safe" id="fLawPill">安全區</span>
+          </div>
+
+          <div class="ft-stripe-spacer" aria-hidden="true"></div>
+
+          <div class="ft-stats ft-stats-lg">
+            <span class="top-clock-lg" id="fClock">--:--:--</span>
+            <span class="top-stat-lg">FPS <b id="fCliFps">--</b></span>
+            <span class="top-stat-lg">伺服器 <b id="fSrvFps">--</b></span>
+            <span class="top-stat-lg">延遲 <b id="fPing">-- ms</b></span>
+          </div>
+        </header>
+
+        <!-- 前景主體 4 欄 -->
+        <div class="f-main-grid">
+          <!-- 第 1 欄：左上留空透出大風景 → 往右下移的緊緻艦船名 → 飛行狀態＋船體完整性 → 飛行常用鍵位速查 -->
+          <section class="f-col-left">
+            <div class="f-scenic-window-spacer" aria-hidden="true"></div>
+
+            <div class="f-ship-ident interactive">
+              <div class="f-ship-row">
+                <div class="f-ship-orb" id="fShipIcon" aria-hidden="true"></div>
+                <div class="f-ship-titles">
+                  <h1 class="f-ship-name" id="shipBannerName">RSI 星座 金牛座 MkIV</h1>
+                  <div class="f-ship-en" id="shipSubEn">RSI CONSTELLATION TAURUS MkIV</div>
+                </div>
+              </div>
+              <div class="f-mode-row">
+                <span class="f-mode-badge" id="stageModeBadge">SCM</span>
+                <span class="f-mode-desc" id="shipModeDesc">主模式：SCM（標準戰鬥機動）</span>
+              </div>
+              <div class="f-ship-specs" id="shipSpecStrip" title="Erkul 艦船基準規格">貨倉 -- SCU ｜ 護盾 -- ｜ 量子 --</div>
+            </div>
+
+            <div class="f-left-cards interactive">
+              <div class="glass-card f-state-card">
+                <div class="gc-head c-cyan">
+                  <svg class="hd-ico" viewBox="0 0 24 24"><path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>
+                  <span>飛行狀態</span>
+                </div>
+                <div class="f-state-list">
+                  <div class="fs-row">
+                    <span class="fs-k"><svg viewBox="0 0 24 24"><circle cx="7" cy="18" r="2.2"/><circle cx="17" cy="18" r="2.2"/><path d="M5 10h14l-1.5 5H6.5zM12 5v5"/></svg>起落架</span>
+                    <b class="fs-v" id="fValGear">收起</b>
+                  </div>
+                  <div class="fs-row">
+                    <span class="fs-k"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4v4M12 16v4M4 12h4M16 12h4"/></svg>耦合（自動駕駛）</span>
+                    <b class="fs-v on-green" id="fValCoupled">開啟</b>
+                  </div>
+                  <div class="fs-row">
+                    <span class="fs-k"><svg viewBox="0 0 24 24"><path d="M12 3v14M7 8l5-5 5 5M5 19h14"/></svg>垂直起降 (VTOL)</span>
+                    <b class="fs-v" id="fValVtol">收起</b>
+                  </div>
+                  <div class="fs-row">
+                    <span class="fs-k"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>艦外大燈</span>
+                    <b class="fs-v on-green" id="fValLights">開啟</b>
+                  </div>
+                </div>
+              </div>
+
+              <div class="glass-card f-integ-card">
+                <div class="gc-head c-cyan">
+                  <svg class="hd-ico" viewBox="0 0 24 24"><path d="M12 2l8 3.5v6c0 5.2-3.4 9.7-8 11-4.6-1.3-8-5.8-8-11v-6L12 2z"/></svg>
+                  <span>船體完整性</span>
+                </div>
+                <div class="f-integ-body">
+                  <div class="integ-block">
+                    <div class="integ-lbl">船體</div>
+                    <div class="integ-row">
+                      <div class="seg-cells-12 green" id="hullSegCells"></div>
+                      <b class="integ-pct" id="hullPctVal">100%</b>
+                    </div>
+                  </div>
+                  <div class="integ-block">
+                    <div class="integ-lbl">護盾</div>
+                    <div class="integ-row">
+                      <div class="seg-cells-12 cyan" id="shieldSegCells"></div>
+                      <b class="integ-pct" id="shieldPctVal">100%</b>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="glass-card kb-card interactive" id="flightKeybindBox">
+              <div class="gc-head c-amber">
+                <svg class="hd-ico" viewBox="0 0 24 24"><path d="M20 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-3 0h2v2H5v-2zm0-3h2v2H5V8zm11 8H8v-2h8v2zm0-5h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/></svg>
+                <span>飛行常用鍵位速查</span>
+              </div>
+              <div class="kb-grid-2">
+                <div class="kb-row"><span>星圖導航</span><kbd>F2</kbd></div>
+                <div class="kb-row"><span>主模式切換</span><kbd>長按 B</kbd></div>
+                <div class="kb-row"><span>飛行就緒</span><kbd>R Alt+R</kbd></div>
+                <div class="kb-row"><span>量子躍遷</span><kbd>長按 左鍵</kbd></div>
+                <div class="kb-row"><span>總電源</span><kbd>U</kbd></div>
+                <div class="kb-row"><span>加力推進</span><kbd>Shift</kbd></div>
+                <div class="kb-row"><span>起落架</span><kbd>N</kbd></div>
+                <div class="kb-row"><span>太空煞車</span><kbd>X</kbd></div>
+                <div class="kb-row"><span>垂直起降</span><kbd>K</kbd></div>
+                <div class="kb-row"><span>雷達掃描</span><kbd>Tab / V</kbd></div>
+                <div class="kb-row"><span>耦合切換</span><kbd>C</kbd></div>
+                <div class="kb-row"><span>誘餌／干擾</span><kbd>H / J</kbd></div>
+              </div>
+              <!-- 採礦船／載具＋可採礦星體雙條件自動彈出 SCMDB 礦物視窗（完全覆蓋鍵位表） -->
+              <div class="mining-kb-overlay" id="miningPlanetOverlay" aria-hidden="true">
+                <div class="mp-head">
+                  <div class="mp-head-l">
+                    <span class="mp-title" id="mpTitle">星球礦物</span>
+                    <span class="mp-type-badge" id="mpTypeBadge">星球</span>
+                  </div>
+                  <span class="mp-src-tag" id="mpSrcTag">SCMDB 礦物情報</span>
+                </div>
+                <div class="mp-grid" id="mpPrimaryList"></div>
+                <div class="mp-foot" id="mpSecondaryRow">載具／手採：--</div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 第 2 欄：中央（上方一排 4 圓環 ＋ 中央透空露出大飛船 ＋ 下方一排 4 護盾） -->
+          <section class="f-col-core">
+            <div class="f-top-rings-row interactive">
+              <div class="glow-ring-box amber" id="ringHydrogenBox">
+                <svg viewBox="0 0 140 140" class="gr-svg">
+                  <circle cx="70" cy="70" r="59" class="gr-outer-thin" />
+                  <circle cx="70" cy="70" r="51" class="gr-bg" />
+                  <circle cx="70" cy="70" r="51" class="gr-fg" id="arcHydrogen" pathLength="100" stroke-dasharray="100 100" stroke-dashoffset="6" />
+                </svg>
+                <div class="gr-center">
+                  <b id="hydPctVal">94%</b>
+                  <span>氫燃料</span>
+                  <small class="gr-eta" id="hydEtaVal">充裕</small>
+                </div>
+              </div>
+
+              <div class="glow-ring-box cyan" id="ringQuantumBox">
+                <svg viewBox="0 0 140 140" class="gr-svg">
+                  <circle cx="70" cy="70" r="59" class="gr-outer-thin" />
+                  <circle cx="70" cy="70" r="51" class="gr-bg" />
+                  <circle cx="70" cy="70" r="51" class="gr-fg" id="arcQuantum" pathLength="100" stroke-dasharray="100 100" stroke-dashoffset="22" />
+                </svg>
+                <div class="gr-center">
+                  <b id="qtPctVal">78%</b>
+                  <span>量子燃料</span>
+                  <small class="gr-eta" id="qtWarnVal">正常</small>
+                </div>
+              </div>
+
+              <div class="glow-ring-box cyan clickable" id="speedUnitToggle" title="點擊切換 m/s 與 km/h">
+                <svg viewBox="0 0 140 140" class="gr-svg">
+                  <circle cx="70" cy="70" r="59" class="gr-outer-thin" />
+                  <circle cx="70" cy="70" r="51" class="gr-bg" />
+                  <circle cx="70" cy="70" r="51" class="gr-fg" id="arcSpeed" pathLength="100" stroke-dasharray="100 100" stroke-dashoffset="72" />
+                </svg>
+                <div class="gr-center">
+                  <b id="valSpeed">0</b>
+                  <small class="gr-unit" id="valSpeedUnit">m/s</small>
+                  <span>空速</span>
+                </div>
+              </div>
+
+              <div class="glow-ring-box amber">
+                <svg viewBox="0 0 140 140" class="gr-svg">
+                  <circle cx="70" cy="70" r="59" class="gr-outer-thin" />
+                  <circle cx="70" cy="70" r="51" class="gr-bg" />
+                  <circle cx="70" cy="70" r="51" class="gr-fg" id="arcGLoad" pathLength="100" stroke-dasharray="100 100" stroke-dashoffset="68" />
+                </svg>
+                <div class="gr-center">
+                  <span class="gr-g-val"><b id="valGLoad">1.00</b><small>G</small></span>
+                  <span>過載</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="f-core-open-spacer">
+              <!-- 低空進場精準降落儀（雷達高 < 200m 且進場時自動浮現，平常隱藏零耗能） -->
+              <div class="approach-meter hidden" id="approachMeter" aria-label="進場精準降落儀">
+                <div class="am-head"><span>進場降落儀</span><b id="amAltVal">-- m</b></div>
+                <div class="am-scale">
+                  <div class="am-band band-butter" title="絲滑著陸區 (< 0.8 m/s)"></div>
+                  <div class="am-band band-smooth" title="平穩著陸區 (0.8 ~ 2.0 m/s)"></div>
+                  <div class="am-band band-firm" title="重著陸區 (2.0 ~ 4.5 m/s)"></div>
+                  <div class="am-band band-hard" title="硬著陸危險區 (> 4.5 m/s)"></div>
+                  <div class="am-cursor" id="amCursor" style="top: 15%"></div>
+                </div>
+                <div class="am-foot">
+                  <span id="amVsVal">-0.0 m/s</span>
+                  <b id="amZoneVal">絲滑區</b>
+                </div>
+              </div>
+
+              <!-- 觸地瞬間彈出 3.6 秒之全像著陸評等徽章 -->
+              <div class="landing-toast" id="landingToast" aria-live="polite">
+                <div class="lt-kicker">著陸評等結算</div>
+                <div class="lt-grade" id="ltGrade">絲滑著陸</div>
+                <div class="lt-stars" id="ltStars">★★★★★</div>
+                <div class="lt-meta" id="ltMeta">觸地 0.42 m/s</div>
+              </div>
+
+              <div class="holo-alert-chip interactive" id="holoAlertChip">全系統正常</div>
+            </div>
+
+            <div class="f-bot-shields-row interactive">
+              <div class="sh-box" id="shBoxF"><div class="sh-top"><span>前護盾</span><b id="shLblF">100%</b></div><div class="mini-bar cyan"><i id="shBarF" style="width:100%"></i></div></div>
+              <div class="sh-box" id="shBoxB"><div class="sh-top"><span>後護盾</span><b id="shLblB">100%</b></div><div class="mini-bar cyan"><i id="shBarB" style="width:100%"></i></div></div>
+              <div class="sh-box" id="shBoxL"><div class="sh-top"><span>左護盾</span><b id="shLblL">100%</b></div><div class="mini-bar cyan"><i id="shBarL" style="width:100%"></i></div></div>
+              <div class="sh-box" id="shBoxR"><div class="sh-top"><span>右護盾</span><b id="shLblR">100%</b></div><div class="mini-bar cyan"><i id="shBarR" style="width:100%"></i></div></div>
+            </div>
+          </section>
+
+          <!-- 第 3 欄：中右航電與著陸評等 -->
+          <section class="f-col-midright interactive">
+            <div class="glass-card f-alt-card">
+              <div class="alt-row"><span class="alt-k"><svg viewBox="0 0 24 24"><path d="M12 3v14M7 8l5-5 5 5M4 20h16"/></svg>海平面高</span><b id="valAlt">--</b><small id="valAltUnit">m</small></div>
+              <div class="alt-row"><span class="alt-k"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 12l5-5"/></svg>雷達高度</span><b class="c-cyan" id="valRadarAlt">--</b><small id="valRadarUnit">m</small></div>
+              <div class="alt-row"><span class="alt-k"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M16 8l-3 5-5 3 3-5z"/></svg>航向角</span><b class="c-amber" id="valHeading">000.0</b><small>°</small></div>
+              <div class="alt-row"><span class="alt-k"><svg viewBox="0 0 24 24"><path d="M12 4v16M7 15l5 5 5-5"/></svg>垂直速度</span><b id="valVspeed">+0.0</b><small>m/s</small></div>
+            </div>
+
+            <div class="glass-card f-subsys-card">
+              <div class="gc-head-row">
+                <span class="gc-title c-cyan">● 子系統狀態 (<b id="pwrCountBadge">9/9</b>)</span>
+              </div>
+              <div class="subsys-strip-9" id="subsysStrip9"></div>
+            </div>
+
+            <div class="glass-card f-boost-card">
+              <div class="gc-head-row">
+                <span class="gc-title c-cyan">加力推進 (Boost)</span>
+                <b class="boost-pct" id="boostPctVal">100%</b>
+              </div>
+              <div class="boost-cells-10" id="boostCells"></div>
+            </div>
+
+            <div class="f-mid-bottom">
+              <div class="glass-card f-osc-card">
+                <div class="gc-head-row">
+                  <span class="gc-title c-cyan">IFCS 指示器</span>
+                  <span class="osc-legend"><i class="lg-cyan"></i>空速 <i class="lg-amber"></i>G</span>
+                </div>
+                <div class="osc-canvas-wrap"><canvas id="cvFlightOsc"></canvas></div>
+              </div>
+
+              <div class="glass-card f-sess-card">
+                <button class="sess-reset-btn" id="btnResetSession" title="歸零本趟航程、淨收支與擊殺戰報">重置</button>
+                <div class="sess-row"><span>飛行時間</span><b id="stTime">00:00:00</b></div>
+                <div class="sess-row"><span>本趟極速</span><b id="stTopSpd">0 m/s</b></div>
+                <div class="sess-row"><span>峰值 G 力</span><b id="stPeakG">0.0 G</b></div>
+                <div class="sess-row sess-combat-row">
+                  <span>擊殺 <b id="stKills">0</b></span>
+                  <span>合約 <b id="stContracts">0</b></span>
+                </div>
+                <div class="f-timeline-wrap" title="近 10 分鐘戰況時間軸（紅：受擊／鎖定｜琥珀：擊殺｜綠：著陸｜青：躍遷）">
+                  <div class="ft-tl-head"><span>10分戰況</span><span id="tlCountTxt">0 件</span></div>
+                  <canvas id="cvTimeline10m"></canvas>
+                </div>
+              </div>
+            </div>
+
+            <div class="glass-card f-landing-card" id="landingCard">
+              <div class="lc-top-row">
+                <span class="lc-kicker">最近著陸評等</span>
+                <span class="lc-stars" id="landStars">☆☆☆☆☆</span>
+              </div>
+              <div class="lc-grade" id="landGrade">等待著陸</div>
+              <div class="lc-meta-row">
+                <span id="landVspeed">觸地 -- m/s</span>
+                <span id="landBest">最佳 --</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- 第 4 欄：合約追蹤 → 全部艦砲 → 3D 全像星球儀 -->
+          <section class="f-col-right interactive">
+            <div class="glass-card f-contract-card" id="fContractCard">
+              <div class="gc-head-row accent-green">
+                <span class="gc-title"><svg class="hd-ico" viewBox="0 0 24 24"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 16.8l-6.2 4.5 2.4-7.4L2 9.4h7.6z"/></svg>合約追蹤</span>
+                <b class="c-green" id="fContractProg">0 / 0</b>
+              </div>
+              <div class="fc-title" id="fContractTitle">目前無追蹤合約</div>
+              <div class="fc-obj" id="fContractObj">等待合約明細…</div>
+              <div class="fc-bar-line">
+                <div class="mini-bar green lg"><i id="fContractBar" style="width:0%"></i></div>
+                <span class="fc-timer" id="fContractTimer">無時限</span>
+              </div>
+            </div>
+
+            <div class="glass-card f-weapons-card">
+              <div class="gc-head-row accent-violet">
+                <span class="gc-title" id="wpnPresetName">全部艦砲 (ALL)</span>
+                <span class="cm-badges">誘餌 <b id="valDecoy">0</b> ｜ 干擾 <b id="valNoise">0</b></span>
+              </div>
+              <div class="wpn-list" id="wpnList"></div>
+            </div>
+
+            <div class="glass-card f-planet-card" id="planet3dCard">
+              <canvas id="cvPlanet3D"></canvas>
+              <!-- 量子躍遷倒數大卡（A：僅於校準或躍遷期間浮現） -->
+              <div class="qt-countdown-card hidden" id="qtCountdownCard" aria-live="polite">
+                <div class="qtc-head">
+                  <span id="qtcPhase">量子校準</span>
+                  <b id="qtcEta">-- s</b>
+                </div>
+                <div class="qtc-dest" id="qtcDest">目標地點</div>
+                <div class="qtc-dist" id="qtcDist">-- Mm</div>
+                <div class="qtc-bars">
+                  <div class="qtc-bar-row"><span>充能</span><div class="mini-bar cyan"><i id="qtcSpoolBar" style="width:0%"></i></div><b id="qtcSpoolPct">0%</b></div>
+                  <div class="qtc-bar-row"><span>校準</span><div class="mini-bar amber"><i id="qtcCalBar" style="width:0%"></i></div><b id="qtcCalPct">0%</b></div>
+                </div>
+              </div>
+              <div class="planet-mining-chip hidden" id="planetMiningChip" title="SCMDB 所在星球採礦速查">
+                <span class="pm-tag" id="pmLocTag">採礦</span>
+                <span class="pm-ores" id="pmOresText"></span>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- 星圖導航自動彈出浮窗（方案 B+C：純自動、零滑鼠操作，跳完自動收合回右下角星球儀） -->
+        <div class="starmap-nav-overlay" id="starmapNavOverlay" data-phase="hidden" aria-hidden="true">
+          <div class="sm-head">
+            <div class="sm-head-left">
+              <span class="sm-sys-name" id="smSysName">斯坦頓星系</span>
+              <span class="sm-phase-badge" id="smPhaseBadge">量子航行</span>
+            </div>
+            <div class="sm-route-path" id="smRoutePath">-- → --</div>
+          </div>
+          <div class="sm-body">
+            <div class="sm-canvas-wrap">
+              <canvas id="cvStarmapNav"></canvas>
+            </div>
+            <aside class="sm-side">
+              <div class="sm-ring-wrap">
+                <svg viewBox="0 0 120 120" class="sm-ring-svg" aria-hidden="true">
+                  <circle cx="60" cy="60" r="52" class="sm-ring-bg" />
+                  <circle cx="60" cy="60" r="52" class="sm-ring-fg" id="smRingFg" stroke-dasharray="326.73" stroke-dashoffset="326.73" />
+                </svg>
+                <div class="sm-ring-center">
+                  <div class="sm-eta-big" id="smEtaBig">--:--</div>
+                  <div class="sm-eta-sub" id="smEtaSub">剩餘躍遷時間</div>
+                </div>
+              </div>
+
+              <div class="sm-metrics">
+                <div class="sm-metric"><span>剩餘距離</span><b id="smDistVal">--</b></div>
+                <div class="sm-metric"><span>量子燃料</span><b id="smFuelVal">--</b></div>
+              </div>
+
+              <div class="sm-bars">
+                <div class="sm-bar-row"><span>充能</span><div class="mini-bar cyan"><i id="smSpoolBar" style="width:0%"></i></div><b id="smSpoolPct">0%</b></div>
+                <div class="sm-bar-row"><span>校準</span><div class="mini-bar amber"><i id="smCalBar" style="width:0%"></i></div><b id="smCalPct">0%</b></div>
+              </div>
+
+              <div class="sm-dest-card">
+                <div class="sm-dest-kicker">目的地情報</div>
+                <div class="sm-dest-zh" id="smDestZh">目標地點</div>
+                <div class="sm-dest-en" id="smDestEn">--</div>
+                <div class="sm-dest-mining" id="smDestMining">星域導航資訊｜保持航線監控中</div>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </main>
+
+      <!-- ======================== 視圖二：步戰人物 ======================== -->
+      <main class="view-panel pilot-view hidden" id="viewPilot">
+        <!-- 底層 1：大幅下探 S 型紫藍曲線（凸顯左上風景）＋比照艦船頁連接延伸的左下琥珀底座與底部收邊線 -->
+        <svg class="swoop-svg pilot-swoop-svg" viewBox="0 0 1920 1000" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="pSwoopPurple" x1="0%" y1="100%" x2="95%" y2="0%">
+              <stop offset="0%" stop-color="#7c4dff" />
+              <stop offset="48%" stop-color="#9d6bff" />
+              <stop offset="85%" stop-color="#b485ff" />
+              <stop offset="100%" stop-color="#7aa2ff" />
+            </linearGradient>
+            <linearGradient id="pTopPurpleBar" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#8b5cf6" />
+              <stop offset="55%" stop-color="#c084fc" />
+              <stop offset="100%" stop-color="#f472b6" />
+            </linearGradient>
+            <linearGradient id="pTopAmberBar" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#ff9f1c" />
+              <stop offset="50%" stop-color="#ffb838" />
+              <stop offset="100%" stop-color="#ffd166" />
+            </linearGradient>
+            <linearGradient id="pBaseAmber" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#ffb732" />
+              <stop offset="65%" stop-color="#ff941a" />
+              <stop offset="100%" stop-color="#f97316" />
+            </linearGradient>
+            <linearGradient id="pInnerFadeBg" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#040812" stop-opacity="0.22" />
+              <stop offset="28%" stop-color="#040812" stop-opacity="0.38" />
+              <stop offset="55%" stop-color="#040812" stop-opacity="0.72" />
+              <stop offset="76%" stop-color="#040812" stop-opacity="0.92" />
+              <stop offset="100%" stop-color="#040812" stop-opacity="0.95" />
+            </linearGradient>
+          </defs>
+
+          <!-- S 型弧線內側水平漸層底襯（左半輕透延伸動態風景，往中間平滑淡化收黑） -->
+          <path d="M 630 0 L 1920 0 L 1920 1000 L 58 1000
+                   C 28 992, 16 962, 18 908
+                   L 54 554
+                   C 76 472, 100 396, 126 338
+                   C 146 290, 178 276, 236 276
+                   L 444 276
+                   C 486 276, 512 262, 532 226
+                   L 630 0 Z"
+                fill="url(#pInnerFadeBg)" />
+
+          <!-- 左上往下大幅延伸彎曲的「S 型雙折紫藍厚弧帶」（步戰重點 7） -->
+          <path d="M 594 0
+                   L 504 212
+                   C 488 240, 466 248, 428 248
+                   L 228 248
+                   C 162 248, 122 272, 98 330
+                   C 72 392, 48 474, 24 560
+                   L 56 560
+                   C 78 474, 102 396, 126 338
+                   C 146 290, 178 278, 236 278
+                   L 442 278
+                   C 486 278, 512 264, 532 228
+                   L 630 0 Z"
+                fill="url(#pSwoopPurple)" />
+          <path d="M 62 558
+                   C 84 474, 108 396, 132 340
+                   C 152 294, 182 284, 238 284
+                   L 444 284
+                   C 490 284, 516 268, 538 230
+                   L 636 0"
+                fill="none" stroke="#3be2ff" stroke-width="2.2" opacity="0.72" />
+
+          <!-- 頂部底緣雙色紫金收邊線（貼齊頂部列下緣 y=78..90，完全不遮擋上方靠右對齊的自由交戰區與玩家狀態） -->
+          <path d="M 636 80
+                   L 1068 80
+                   L 1084 74
+                   L 1384 74
+                   C 1388 74, 1390 76, 1390 79
+                   C 1390 82, 1388 84, 1384 84
+                   L 1088 84
+                   L 1072 88
+                   L 636 88 Z"
+                fill="url(#pTopPurpleBar)" opacity="0.92" />
+          <rect x="1096" y="87" width="292" height="5" rx="2.5" fill="url(#pTopAmberBar)" opacity="0.94" />
+
+          <!-- 左下與底部比照艦船頁連接上方紫色曲線延伸往下並向右收底（步戰重點 3, 8） -->
+          <path d="M 22 564
+                   L 54 546
+                   L 24 916
+                   C 22 952, 36 968, 72 970
+                   L 578 970
+                   L 594 946
+                   L 706 946
+                   L 688 988
+                   L 56 988
+                   C 16 988, 2 966, 4 918 Z"
+                fill="url(#pBaseAmber)" opacity="0.96" />
+          <rect x="718" y="980" width="440" height="5" rx="2.5" fill="#9f7aff" opacity="0.86" />
+          <rect x="1170" y="980" width="430" height="5" rx="2.5" fill="#3be2ff" opacity="0.78" />
+          <rect x="1612" y="980" width="290" height="5" rx="2.5" fill="#ffb13b" opacity="0.85" />
+        </svg>
+
+        <!-- 底層 2（步戰重點 5）：完整露出頭盔至靴底的大尺寸 3D 人物背景全像圖層 -->
+        <div class="bg-holo-pilot" id="pilotStageHost" title="拖曳旋轉 3D 角色｜雙擊復位"></div>
+
+        <!-- 步戰頂部列：自由交戰區（安全區）與玩家狀態往右靠齊「合約追蹤」左邊緣，最大化星域地點座標寬度 -->
+        <header class="p-topbar">
+          <div class="pt-brand">
+            <div class="brand-title">步戰模式 <span>// EVA / FPS MODE</span></div>
+          </div>
+
+          <div class="pt-loc-wrap">
+            <svg class="loc-pin-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5.5z"/></svg>
+            <span class="ft-loc" id="pLocPath">尚未取得星域</span>
+            <div class="pt-right-badges">
+              <span class="law-pill safe" id="pLawPill">安全區</span>
+              <span class="pilot-role-chip interactive" id="pilotRoleChip">玩家：-- ｜ 步行</span>
+            </div>
+          </div>
+        </header>
+
+        <!-- 步戰左翼（步戰重點 2, 7）：上方留空透出大風景 → 下移的 4 圓環+心率 → 往下壓縮 1/3 的外部環境與步戰按鍵表 -->
+        <section class="p-col-left">
+          <div class="p-scenic-window-spacer" aria-hidden="true"></div>
+
+          <div class="p-vitals-tight interactive">
+            <div class="p-vital-rings" id="pilotVitalRings"></div>
+            <div class="p-ecg-strip">
+              <div class="p-hr-left">
+                <svg class="heart-ico" viewBox="0 0 24 24"><path d="M12 21.3l-1.45-1.32C5.4 15.36 2 12.28 2 8.5A5.5 5.5 0 0 1 7.5 3c1.74 0 3.41.81 4.5 2.09A6 6 0 0 1 16.5 3 5.5 5.5 0 0 1 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.3z"/></svg>
+                <span class="lbl">心率</span>
+                <b id="pHrVal">68</b>
+                <small>BPM</small>
+              </div>
+              <div class="p-ecg-canvas"><canvas id="cvEcgPilot"></canvas></div>
+            </div>
+          </div>
+
+          <div class="glass-card p-env-panel interactive">
+            <div class="gc-head-row env-head-lg">
+              <span class="gc-title c-cyan"><svg class="hd-ico" viewBox="0 0 24 24"><path d="M19 15a4 4 0 0 0-3-3.9V7a4 4 0 1 0-8 0v4.1A4 4 0 0 0 5 15a4 4 0 0 0 4 4h6a4 4 0 0 0 4-4z"/></svg>外部環境與生理狀態</span>
+              <span class="breath-chip ok" id="pBreathChip">適宜大氣</span>
+            </div>
+            <div class="p-env-grid env-grid-lg">
+              <div class="env-cell"><span class="ec-k">外部氣溫</span><b id="pExtTemp">--°C</b></div>
+              <div class="env-cell"><span class="ec-k">輻射劑量</span><b id="pRad">0.00</b></div>
+              <div class="env-cell"><span class="ec-k">重力環境</span><b id="pGrav">1.00 G</b></div>
+              <div class="env-cell"><span class="ec-k">大氣壓力</span><b id="pPress">1.00 atm</b></div>
+              <div class="env-cell"><span class="ec-k">核心體溫</span><b id="pBodyTemp">36.6°C</b></div>
+              <div class="env-cell"><span class="ec-k">藥物狀態</span><b id="pIntox">清醒</b></div>
+            </div>
+          </div>
+
+          <div class="glass-card kb-card p-kb-card interactive" id="pilotKeybindBox">
+            <div class="gc-head c-amber">
+              <svg class="hd-ico" viewBox="0 0 24 24"><path d="M20 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-3 0h2v2H5v-2zm0-3h2v2H5V8zm11 8H8v-2h8v2zm0-5h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/></svg>
+              <span>步戰常用鍵位速查</span>
+            </div>
+            <div class="kb-grid-2">
+              <div class="kb-row"><span>隨身背包</span><kbd>I</kbd></div>
+              <div class="kb-row"><span>智腦介面</span><kbd>F1</kbd></div>
+              <div class="kb-row"><span>蹲下</span><kbd>C</kbd></div>
+              <div class="kb-row"><span>星圖導航</span><kbd>F2</kbd></div>
+              <div class="kb-row"><span>穿脫頭盔</span><kbd>Alt+H</kbd></div>
+              <div class="kb-row"><span>擦拭面罩</span><kbd>Alt+X</kbd></div>
+              <div class="kb-row"><span>手電筒開關</span><kbd>T</kbd></div>
+              <div class="kb-row"><span>收起武器</span><kbd>長按 R</kbd></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 步戰中央前景（步戰重點 4）：40% 透明度不規則幾何槽，清楚透出後方 3D 人物模型 -->
+        <section class="p-col-center">
+          <div class="callout-col callout-left interactive" id="weaponCallouts">
+            <div class="irr-slot tone-amber">
+              <span class="irr-accent"></span>
+              <div class="irr-inner"><span class="irr-k">手持裝備</span><b class="irr-v" id="eqInHand">空手</b></div>
+            </div>
+            <div class="irr-slot tone-amber">
+              <span class="irr-accent"></span>
+              <div class="irr-inner"><span class="irr-k">主要武器</span><b class="irr-v" id="eqPrimary">未裝備</b></div>
+            </div>
+            <div class="irr-slot tone-cyan">
+              <span class="irr-accent"></span>
+              <div class="irr-inner"><span class="irr-k">次要武器</span><b class="irr-v" id="eqSecondary">未裝備</b></div>
+            </div>
+            <div class="irr-slot tone-amber">
+              <span class="irr-accent"></span>
+              <div class="irr-inner"><span class="irr-k">隨身配槍</span><b class="irr-v" id="eqSidearm">未裝備</b></div>
+            </div>
+            <div class="irr-slot tone-cyan">
+              <span class="irr-accent"></span>
+              <div class="irr-inner"><span class="irr-k">戰術工具</span><b class="irr-v" id="eqUtility1">未裝備</b></div>
+            </div>
+            <div class="irr-slot tone-violet">
+              <span class="irr-accent"></span>
+              <div class="irr-inner"><span class="irr-k">採礦／工具二</span><b class="irr-v" id="eqUtility2">未裝備</b></div>
+            </div>
+          </div>
+
+          <div class="p-center-open-spacer">
+            <div class="pilot-bottom-dock interactive">
+              <div class="crime-arc" id="crimeArc" aria-label="犯罪等級"></div>
+              <div class="pilot-uec-overlay" id="pilotUecVal">$ 0</div>
+              <span class="uec-delta-chip flat" id="pilotUecDelta" title="本次啟動後之 aUEC 淨收支">本趟 +0</span>
+            </div>
+          </div>
+
+          <div class="callout-col callout-right interactive" id="armorCallouts">
+            <div class="irr-slot right tone-cyan">
+              <span class="irr-accent"></span>
+              <div class="irr-inner"><span class="irr-k">戰鬥頭盔</span><b class="irr-v" id="eqHelmet">未裝備</b></div>
+            </div>
+            <div class="irr-slot right tone-violet">
+              <span class="irr-accent"></span>
+              <div class="irr-inner"><span class="irr-k">核心胸甲</span><b class="irr-v" id="eqCore">未裝備</b></div>
+            </div>
+            <div class="irr-slot right tone-cyan">
+              <span class="irr-accent"></span>
+              <div class="irr-inner"><span class="irr-k">戰術臂甲</span><b class="irr-v" id="eqArms">未裝備</b></div>
+            </div>
+            <div class="irr-slot right tone-violet">
+              <span class="irr-accent"></span>
+              <div class="irr-inner"><span class="irr-k">防護腿甲</span><b class="irr-v" id="eqLegs">未裝備</b></div>
+            </div>
+            <div class="irr-slot right tone-amber">
+              <span class="irr-accent"></span>
+              <div class="irr-inner"><span class="irr-k">戰術背包</span><b class="irr-v" id="eqBackpack">未裝備</b></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 步戰右欄：直通頂端並延伸至底端（底部資訊欄已刪除，日誌空間再加大） -->
+        <section class="p-col-right interactive">
+          <div class="lcars-card lc-green" id="pContractCard">
+            <div class="lc-elbow-head"><span>合約追蹤</span><b id="pContractProg">0 / 0</b></div>
+            <div class="lc-body">
+              <div class="pc-title" id="pContractTitle">目前無追蹤合約</div>
+              <div class="mini-bar green lg fixed-bar"><i id="pContractBar" style="width:0%"></i></div>
+              <div class="pc-obj" id="pContractObj">等待合約明細…</div>
+              <div class="pc-foot"><span id="pContractGiver">委託方：--</span><span id="pContractTimer">無時限</span></div>
+            </div>
+          </div>
+
+          <div class="lcars-card lc-amber">
+            <div class="lc-elbow-head">
+              <span>效能與伺服器監控</span>
+              <span class="perf-head-right">
+                <em class="perf-diag-badge ok" id="pPerfDiagBadge">流暢正常</em>
+                <b id="pShardName">--</b>
+              </span>
+            </div>
+            <div class="lc-body">
+              <div class="spark-grid">
+                <div class="spark-cell sc-green">
+                  <div class="sp-head"><span>FPS</span><b id="spCliFps">--</b></div>
+                  <div class="sp-cv"><canvas id="cvCliFps"></canvas></div>
+                  <div class="sp-sub" id="spCliMs">主 -- / 渲 -- / GPU -- ms</div>
+                </div>
+                <div class="spark-cell sc-cyan">
+                  <div class="sp-head"><span>伺服器</span><b id="spSrvFps">--</b></div>
+                  <div class="sp-cv"><canvas id="cvSrvFps"></canvas></div>
+                  <div class="sp-sub" id="spSrvHitch">卡頓 0 ｜ 最長 -- ms</div>
+                </div>
+                <div class="spark-cell sc-amber">
+                  <div class="sp-head"><span>延遲</span><b id="spPing">-- ms</b></div>
+                  <div class="sp-cv"><canvas id="cvPing"></canvas></div>
+                  <div class="sp-sub" id="spNetLoss">遺失 0.0% ｜ -- Kbps</div>
+                </div>
+                <div class="spark-cell sc-violet">
+                  <div class="sp-head"><span>顯存</span><b id="spVram">--</b></div>
+                  <div class="sp-cv"><canvas id="cvVram"></canvas></div>
+                  <div class="sp-sub" id="spVramBudget">上限 -- GB</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="lcars-card lc-slate lc-log-expanded">
+            <div class="lc-elbow-head"><span>即時事件日誌</span><b>Game.log</b></div>
+            <div class="lc-body log-body">
+              <div class="p-log-list" id="pilotLogList"></div>
+            </div>
+          </div>
+        </section>
+        <!-- 重傷倒地／陣亡待機遮罩（E） -->
+        <div class="pilot-downed-overlay hidden" id="pilotDownedOverlay" aria-live="assertive">
+          <div class="pdo-box">
+            <div class="pdo-tag" id="pdoTag">醫療緊急狀態</div>
+            <div class="pdo-title" id="pdoTitle">重傷倒地｜等待救援</div>
+            <div class="pdo-timer" id="pdoTimer">已持續 00:00</div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- 連線設定彈窗 -->
+  <div class="modal-backdrop hidden" id="connectModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>遙測連線設定（純顯示唯讀版）</h3>
+        <button class="mini-btn" id="btnCloseModal">關閉</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-note" id="modalSetupStatus">正在檢測本機《星際公民》遙測設定…</p>
+        <p class="modal-note" id="modalSharedModelInfo">3D 模型快取：檢測中…</p>
+        <label class="field-lbl">遊戲遙測位址
+          <input type="text" id="inputAddr" value="127.0.0.1:2942" class="text-inp" />
+        </label>
+        <label class="field-lbl">遙測口令（若 USER.cfg 已設定可留空自動讀取）
+          <input type="password" id="inputPass" placeholder="自動偵測或手動輸入" class="text-inp" autocomplete="off" />
+        </label>
+        <div class="modal-actions">
+          <button class="btn-primary" id="btnConnectLive">連線遊戲 LIVE</button>
+          <button class="btn-secondary" id="btnStartSim">離線模擬預覽</button>
+          <button class="btn-secondary" id="btnDisconnect">中斷連線</button>
+        </div>
+        <div class="modal-actions secondary">
+          <button class="mini-btn" id="btnEnableCfg">一鍵寫入遊戲 USER.cfg 遙測設定</button>
+          <button class="mini-btn" id="btnRefreshZh">重新整理繁中詞庫</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 手機／平板 QR Code 連線彈窗（純顯示唯讀版） -->
+  <div class="modal-backdrop hidden" id="lanModal">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-head">
+        <h3>手機／平板 QR Code 連線（純顯示唯讀版）</h3>
+        <button class="mini-btn" id="btnCloseLan">關閉</button>
+      </div>
+      <div class="modal-body">
+        <div class="lan-split">
+          <div class="lan-qr-box" id="lanQrBox">載入 QR Code 中…</div>
+          <div class="lan-right">
+            <div class="lan-url-list" id="lanUrlList"></div>
+            <div class="lan-tip-box">
+              <div class="lan-tip-title">連線與防攔截提醒</div>
+              <ul class="lan-tip-list">
+                <li><strong>純顯示免授權</strong>：手機或平板與電腦連上同一個 Wi-Fi（或開啟 Windows 行動熱點）後掃碼即可觀看，無任何控制權限也不需手動授權。</li>
+                <li><strong>Windows 防火牆／防毒軟體</strong>：若掃碼連不上，請在資料夾內對 <code>一鍵放行防火牆_8955.bat</code> 按右鍵「以系統管理員身分執行」。</li>
+                <li><strong>AdGuard 白名單</strong>：電腦版、瀏覽器外掛或手機版 AdGuard 若阻擋即時畫面，請將 <code>127.0.0.1</code> 與上方區網 IP 加入白名單並停用 HTTPS 過濾。</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/sc_icons.js"></script>
+  <script type="module" src="/js/zeus_stage3d.js"></script>
+  <script type="module" src="/js/pilot_stage3d.js"></script>
+  <script type="module" src="/js/monitor_app.js"></script>
+</body>
+</html>
