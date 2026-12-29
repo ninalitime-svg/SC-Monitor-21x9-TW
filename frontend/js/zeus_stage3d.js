@@ -7,13 +7,15 @@ const HUD_YAW = 0.0;
 const HUD_PITCH = 0.54;
 const HUD_DIST = 2.15;
 
-function disposeObject(obj) {
+function disposeObject(obj, skipMats = null) {
   if (!obj) return;
   obj.traverse((ch) => {
     if (ch.geometry) ch.geometry.dispose();
     if (ch.material) {
-      if (Array.isArray(ch.material)) ch.material.forEach((m) => m.dispose());
-      else ch.material.dispose();
+      const mats = Array.isArray(ch.material) ? ch.material : [ch.material];
+      mats.forEach((m) => {
+        if (!skipMats || !skipMats.has(m)) m.dispose();
+      });
     }
   });
 }
@@ -389,7 +391,7 @@ class ZeusStage3D {
         while (this.shipContainer.children.length) {
           const old = this.shipContainer.children[0];
           this.shipContainer.remove(old);
-          disposeObject(old);
+          disposeObject(old, new Set([this.holoMat]));
         }
         this.edgeMats = [];
         this.edgeLines = [];

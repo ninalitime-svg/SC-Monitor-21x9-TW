@@ -365,7 +365,7 @@ class TelemetrySimulator:
                     "operator_mode_code": 8 if qt_state in (3, 4) else 2,
                     "operator_mode_zh": "量子導航" if qt_state in (3, 4) else "飛行",
                     "crime_stat": 3,
-                    "player_name": "moontime",
+                    "player_name": "Pilot_TW",
                     "location": {
                         "hierarchy": [
                             {"id": "Nyx", "zh": "尼克斯星系", "en": "Nyx"},

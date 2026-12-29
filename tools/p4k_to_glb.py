@@ -19,6 +19,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import zstandard
 
+from backend.game_config import inspect_game_telemetry_setup
 from backend.paths import (
     get_shared_custom_models_dir,
     get_shared_models_dir,
@@ -26,6 +27,22 @@ from backend.paths import (
 )
 
 DEFAULT_P4K = Path(r"D:\Program Files\RSI\StarCitizen\LIVE\Data.p4k")
+
+
+def resolve_p4k_path(p4k_path: Optional[Path] = None) -> Path:
+    """動態偵測本機《星際公民》Data.p4k 路徑（支援 C／D／E 槽安裝，不再寫死單一硬碟）。"""
+    if p4k_path is not None and Path(p4k_path).is_file():
+        return Path(p4k_path)
+    try:
+        setup = inspect_game_telemetry_setup()
+        root = setup.get("game_root")
+        if root:
+            cand = Path(root) / "Data.p4k"
+            if cand.is_file():
+                return cand
+    except Exception:
+        pass
+    return Path(p4k_path) if p4k_path is not None else DEFAULT_P4K
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _MODELS_DIR = get_shared_models_dir()
 INDEX_PATH = get_shared_p4k_index_path()
@@ -50,8 +67,9 @@ def _norm_key(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", (s or "").lower()).strip("_")
 
 
-def build_or_load_index(p4k_path: Path = DEFAULT_P4K, force: bool = False) -> dict:
+def build_or_load_index(p4k_path: Optional[Path] = None, force: bool = False) -> dict:
     """掃描 Data.p4k 中央目錄建立輕量級路徑索引並快取至 data/p4k_mesh_index.json。"""
+    p4k_path = resolve_p4k_path(p4k_path)
     if not p4k_path.is_file():
         return {"holo_ships": [], "ext_ships": [], "pilot_armor": [], "pilot_backpacks": []}
 
@@ -709,8 +727,9 @@ def _find_best_ship_sources(class_name: str, idx_data: dict) -> Optional[dict]:
     return best_ext or best_item
 
 
-def extract_ship_by_class(class_name: str, p4k_path: Path = DEFAULT_P4K) -> Optional[Path]:
+def extract_ship_by_class(class_name: str, p4k_path: Optional[Path] = None) -> Optional[Path]:
     """依飛船 class_name（如 RSI_Zeus_ES、AEGS_Gladius）按需從 Data.p4k 解包並快取 .glb。"""
+    p4k_path = resolve_p4k_path(p4k_path)
     norm = _norm_key(class_name)
     if not norm:
         return None
@@ -757,11 +776,12 @@ def extract_ship_by_class(class_name: str, p4k_path: Path = DEFAULT_P4K) -> Opti
 
 
 def extract_pilot_base(
-    p4k_path: Path = DEFAULT_P4K,
+    p4k_path: Optional[Path] = None,
     out_path: Path = PILOT_BASE_PATH,
     force: bool = False,
 ) -> Optional[Path]:
     """從 Data.p4k 解出純淨奧德賽基底服成為 pilot_base.glb（不含頭盔，保留腳底 Y=0）。"""
+    p4k_path = resolve_p4k_path(p4k_path)
     if not force and out_path.is_file():
         return out_path
     if not p4k_path.is_file():
@@ -825,8 +845,9 @@ def _fit_backpack_positions(pos: List[Tuple[float, float, float]]) -> List[Tuple
     return [(p[0] - cx, p[1] - cy + 1.32, p[2] - z_min + 0.16) for p in pos]
 
 
-def extract_pilot_armor_by_class(item_class: str, p4k_path: Path = DEFAULT_P4K) -> Optional[Path]:
+def extract_pilot_armor_by_class(item_class: str, p4k_path: Optional[Path] = None) -> Optional[Path]:
     """依 Game.log 裝備代碼按需解出單件人物護甲／頭盔／背包 .glb（保留腳底 Y=0 對齊）。"""
+    p4k_path = resolve_p4k_path(p4k_path)
     norm = _norm_key(item_class)
     if not norm:
         return None

@@ -131,7 +131,7 @@ class TestSessionAnalytics(unittest.TestCase):
     def test_uec_delta_kills_and_contracts_tracking(self):
         tr = SessionAnalyticsTracker()
         s1 = self._base_snap(landed=False, spd=120.0, alt=50.0)
-        s1["actor"]["state"]["player_name"] = "moontime"
+        s1["actor"]["state"]["player_name"] = "Pilot_TW"
         s1["actor"]["state"]["uec_balance"] = 1000000
         s1["actor"]["state"]["tracked_contract"] = {
             "title_zh": "列夫斯基清剿",
@@ -144,7 +144,7 @@ class TestSessionAnalytics(unittest.TestCase):
         self.assertEqual(r1["session"]["contracts_completed"], 0)
 
         s2 = self._base_snap(landed=False, spd=120.0, alt=50.0)
-        s2["actor"]["state"]["player_name"] = "moontime"
+        s2["actor"]["state"]["player_name"] = "Pilot_TW"
         s2["actor"]["state"]["uec_balance"] = 1250000
         s2["actor"]["state"]["tracked_contract"] = {
             "title_zh": "列夫斯基清剿",
@@ -152,7 +152,7 @@ class TestSessionAnalytics(unittest.TestCase):
             "objectives_total": 2,
         }
         evs = [
-            {"category": "交戰", "text": "陣亡紀錄：Pirate_01（擊倒者：moontime）", "level": "danger", "kind": "actor_death", "victim": "Pirate_01", "killer": "moontime"},
+            {"category": "交戰", "text": "陣亡紀錄：Pirate_01（擊倒者：Pilot_TW）", "level": "danger", "kind": "actor_death", "victim": "Pirate_01", "killer": "Pilot_TW"},
             {"category": "交戰", "text": "陣亡紀錄：Other_NPC（擊倒者：OtherPlayer）", "level": "danger", "kind": "actor_death", "victim": "Other_NPC", "killer": "OtherPlayer"},
         ]
         r2 = tr.process_snapshot(s2, log_events=evs, now_ts=12.0)
@@ -265,7 +265,7 @@ class TestSessionAnalytics(unittest.TestCase):
         gt = GameLogLoadoutTracker(zb)
         gt._absorb_lines(
             "<EquipItem> Class[gmni_lmg_ballistic_01] Port[wep_primary]\n"
-            "<Actor Death> CActor::Kill: 'Pirate_01' [123] killed by 'moontime'\n",
+            "<Actor Death> CActor::Kill: 'Pirate_01' [123] killed by 'Pilot_TW'\n",
             emit_events=True,
         )
         evs = gt.drain_events()
@@ -401,6 +401,23 @@ class TestReadOnlyServer(AioHTTPTestCase):
         app_js_txt = await resp_app_js.text()
         self.assertIn("gama_hyun", app_js_txt)
         self.assertIn("drak_golem_ox", app_js_txt)
+        self.assertIn("isDownOrDead", app_js_txt)
+
+        resp_zeus_js = await self.client.request("GET", "/js/zeus_stage3d.js")
+        self.assertEqual(resp_zeus_js.status, 200)
+        self.assertIn("skipMats", await resp_zeus_js.text())
+
+        resp_zh = await self.client.request("POST", "/api/zh/refresh")
+        self.assertEqual(resp_zh.status, 200)
+        zh_j = await resp_zh.json()
+        self.assertTrue(zh_j["ok"])
+        self.assertGreater(zh_j["key_count"], 100)
+
+        # 確保核心開源程式碼不含個人電腦路徑或個人玩家 ID
+        for rel in ("backend/zh_bridge.py", "backend/simulator.py", "backend/session_tracker.py"):
+            src_txt = (PROJECT_ROOT / rel).read_text(encoding="utf-8")
+            self.assertNotIn("Users\\User", src_txt, f"{rel} 不得含個人本機路徑")
+            self.assertNotIn("moontime", src_txt, f"{rel} 不得含個人遊戲 ID")
 
         # 確認兩份精簡速查檔合計 < 150 KB
         total_ref_bytes = (

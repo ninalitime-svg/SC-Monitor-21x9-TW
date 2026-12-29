@@ -148,7 +148,7 @@ class SessionAnalyticsTracker:
         self.push_event("裝備", "穿戴 ADP 重型胸甲", "info", now - 335)
         self.push_event("狀態", "行動切換：步行 → 太空漫步 (EVA)", "info", now - 300)
         self.push_event("環境", "進入極寒環境（-68.4°C）", "warning", now - 270)
-        self.push_event("交戰", "陣亡紀錄：Pirate_01（擊倒者：moontime）", "danger", now - 260)
+        self.push_event("交戰", "陣亡紀錄：Pirate_01（擊倒者：Pilot_TW）", "danger", now - 260)
         self.push_event("財務", "aUEC 入帳 +45,000", "success", now - 250)
         self.push_event("區域", "進入安全區", "success", now - 240)
         self.push_event("著陸", "絲滑著陸（0.42 m/s）— 刷新本趟最佳紀錄", "success", now - 45)

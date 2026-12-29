@@ -30,7 +30,12 @@ from backend.session_tracker import SessionAnalyticsTracker
 from backend.simulator import TelemetrySimulator
 from backend.telemetry_manager import TelemetryManager
 from backend.zh_bridge import ZhBridge
-from tools.p4k_to_glb import extract_pilot_armor_by_class, extract_ship_by_class
+from tools.p4k_to_glb import (
+    extract_pilot_armor_by_class,
+    extract_pilot_base,
+    extract_ship_by_class,
+    resolve_p4k_path,
+)
 
 FRONTEND_DIR = get_frontend_dir()
 CONFIG_PATH = get_data_dir() / "config.json"
@@ -140,6 +145,19 @@ class MonitorServer:
         except Exception:
             pass
 
+    async def _preextract_pilot_base(self) -> None:
+        lock = self._extract_locks.setdefault("pilot:base", asyncio.Lock())
+        try:
+            async with lock:
+                await asyncio.to_thread(extract_pilot_base)
+        except Exception:
+            pass
+
+    async def _on_startup(self, app: web.Application) -> None:
+        pilot_glb = get_shared_models_dir() / "pilot" / "pilot_base.glb"
+        if not pilot_glb.is_file() and resolve_p4k_path().is_file():
+            asyncio.create_task(self._preextract_pilot_base())
+
     async def _handle_snapshot(self, snap: dict) -> None:
         log_events: List[dict] = []
         if self.mode == "live" and "loadout" not in snap:
@@ -245,6 +263,7 @@ class MonitorServer:
         app.router.add_post("/api/zh/refresh", self._api_zh_refresh)
         app.router.add_post("/api/preferences", self._api_preferences)
 
+        app.on_startup.append(self._on_startup)
         app.on_shutdown.append(self._on_shutdown)
         return app
 
@@ -399,11 +418,12 @@ class MonitorServer:
     async def _api_zh_refresh(self, request: web.Request) -> web.Response:
         if not _is_loopback(request.remote or ""):
             return web.json_response({"ok": False, "message": "僅限電腦本機操作"}, status=403)
-        self.zh_bridge.reload()
+        info = self.zh_bridge.reload()
         return web.json_response({
             "ok": True,
-            "source_build": self.zh_bridge.source_build,
-            "key_count": len(self.zh_bridge.by_key),
+            "source_build": info.get("source_build", self.zh_bridge.source_build),
+            "key_count": info.get("key_count", len(self.zh_bridge.by_key)),
+            "refreshed_from_catalog": bool(info.get("refreshed_from_catalog")),
         })
 
     async def _api_preferences(self, request: web.Request) -> web.Response:

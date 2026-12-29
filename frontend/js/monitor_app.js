@@ -509,9 +509,8 @@ function renderSnapshot(snap) {
   setHtml('shieldSegCells', renderSegCells(12, shTotalPct, 'sc12'));
   setText('shieldPctVal', shTotalPct + '%');
 
-  // 3D 飛船與四向護盾標籤（含受擊閃紅與低盾警示）
+  // 3D 飛船與四向護盾標籤（統一由 ZeusStage3D.updateFromVehicle 載入模型，避免雙重 API 請求）
   if (veh.class_name) {
-    ensureShipModel(veh.class_name);
     window.ZeusStage3D?.updateFromVehicle?.(veh, ffb);
   }
   updateShipSpecStrip(veh.class_name);
@@ -1002,13 +1001,18 @@ function updateSceneEffects(shTotalPct, ann, qt, vitals, env) {
       fx = 'qt-align';
     }
   } else {
+    const isDownOrDead = !!vitals?.is_downed || !!vitals?.is_dead || vitals?.life_state === 'downed' || vitals?.life_state === 'dead';
     const hpPct = (vitals.health?.ratio ?? 1) * 100;
     const o2Pct = (vitals.oxygen?.ratio ?? 1) * 100;
     const extT = Number(env.external_temperature ?? 20);
     const rad = Number(env.ambient_radiation_rate ?? 0);
     const breathOk = env.breathable_atmosphere !== false;
 
-    if (hpPct < 35 || o2Pct < 35 || (!breathOk && o2Pct < 75)) {
+    if (isDownOrDead) {
+      // 重傷倒地／陣亡時由中央 #pilotDownedOverlay 獨佔顯示，抑制 #fxAlertBanner 避免重疊
+      fx = 'env-danger';
+      bannerMsg = '';
+    } else if (hpPct < 35 || o2Pct < 35 || (!breathOk && o2Pct < 75)) {
       fx = 'env-danger';
       bannerMsg = hpPct < 35 ? `生命危急 ｜ 剩餘 ${Math.round(hpPct)}%` : '環境警告 ｜ 血氧偏低或無可呼吸大氣';
     } else if (rad > 0.5 || extT > 65) {
@@ -1028,6 +1032,8 @@ function updateSceneEffects(shTotalPct, ann, qt, vitals, env) {
     if (bannerMsg) {
       setText('fxAlertText', bannerMsg);
       banner.classList.remove('hidden');
+      // 第 2 優先警報顯示時，隱藏低優先的中央區域提示避免重疊
+      $('fxZoneBanner')?.classList.remove('show');
     } else {
       banner.classList.add('hidden');
     }
@@ -1078,6 +1084,8 @@ function maybeShowLandingToast(land) {
   setText('ltStars', '★'.repeat(info.stars || 0) + '☆'.repeat(Math.max(0, 5 - (info.stars || 0))));
   setText('ltMeta', `觸地 ${Number(info.vspeed_mps || 0).toFixed(2)} m/s`);
   toast.className = 'landing-toast show ' + (info.grade_code || '');
+  // 第 3 優先著陸評等顯示期間，主動退讓中央區域提示避免與進入安全區重疊
+  $('fxZoneBanner')?.classList.remove('show');
   if (state.landingToastTimer) clearTimeout(state.landingToastTimer);
   state.landingToastTimer = setTimeout(() => {
     toast.classList.remove('show');
@@ -1155,6 +1163,13 @@ function updateZoneSwitchBanner(loc, isSafe) {
 
   const box = $('fxZoneBanner');
   if (!box) return;
+  // 中央訊息仲裁：若更高優先級視窗（倒地、紅警／危急、著陸評等、星圖導航）正在顯示，略過區域提示避免重疊
+  const downedActive = $('pilotDownedOverlay') && !$('pilotDownedOverlay').classList.contains('hidden');
+  const alertActive = $('fxAlertBanner') && !$('fxAlertBanner').classList.contains('hidden');
+  const landingActive = $('landingToast') && $('landingToast').classList.contains('show');
+  const starmapActive = $('starmapNavOverlay') && $('starmapNavOverlay').classList.contains('open');
+  if (downedActive || alertActive || landingActive || starmapActive) return;
+
   let tag = '區域切換';
   let msg = '';
   let cls = '';
@@ -1188,6 +1203,9 @@ function updatePilotLifeOverlay(vitals) {
       state.pilotDownedSince = Date.now();
       document.body.dataset.pilotLife = mode;
       ov?.classList.remove('hidden');
+      // 第 1 優先倒地／陣亡顯示時，立刻清除其他中央彈窗避免重疊
+      $('fxAlertBanner')?.classList.add('hidden');
+      $('fxZoneBanner')?.classList.remove('show');
       setText('pdoTag', isDead ? '生命訊號中斷' : '醫療緊急狀態');
       setText('pdoTitle', isDead ? '角色陣亡｜等待重生' : '重傷倒地｜等待救援');
     } else {

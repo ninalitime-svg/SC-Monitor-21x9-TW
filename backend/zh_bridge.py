@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Dict, Optional, Tuple
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_CATALOG_PATH = Path(r"c:\Users\User\Downloads\星際公民\星際公民AI翻譯\頻道主庫\LIVE\繁中主庫.json")
+DEFAULT_CATALOG_PATH = PROJECT_ROOT.parent / "星際公民AI翻譯" / "頻道主庫" / "LIVE" / "繁中主庫.json"
 LOOKUP_CACHE_PATH = PROJECT_ROOT / "data" / "zh_lookup.json"
 
 _TAG_RE = re.compile(r"</?EM\d+>", re.IGNORECASE)
@@ -209,13 +209,21 @@ class ZhBridge:
             self._build_item_token_index()
 
     def refresh(self) -> dict:
-        payload = build_lookup_cache(self.catalog_path, self.cache_path)
+        refreshed_from_catalog = False
+        if self.catalog_path.is_file():
+            build_lookup_cache(self.catalog_path, self.cache_path)
+            refreshed_from_catalog = True
         self.load()
         return {
             "source_build": self.source_build,
             "key_count": len(self.by_key),
             "en_count": len(self.by_en),
+            "refreshed_from_catalog": refreshed_from_catalog,
         }
+
+    def reload(self) -> dict:
+        """安全重載繁中詞庫：本機有翻譯主庫時重新抽取，否則直接重載隨附的 data/zh_lookup.json。"""
+        return self.refresh()
 
     def resolve(self, raw_id: str = "", raw_display: str = "") -> Dict[str, str]:
         """解析任何遊戲鍵值或英文顯示名稱為 {zh, en}。"""
