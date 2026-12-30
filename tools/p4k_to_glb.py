@@ -808,7 +808,7 @@ def extract_pilot_base(
 
 _ARMOR_PART_ALIASES = {
     "helmet": ("helmet", "helm"),
-    "undersuit": ("undersuit",),
+    "undersuit": ("undersuit", "suit"),
     "core": ("core", "torso", "chest"),
     "arms": ("arms", "arm"),
     "legs": ("legs", "leg"),
@@ -937,6 +937,9 @@ def extract_pilot_armor_by_class(item_class: str, p4k_path: Optional[Path] = Non
             continue
         part_hit = any(a in base for a in part_aliases) if part_aliases else True
         if part_aliases and not part_hit:
+            continue
+        # 避免頭盔／胸甲／腿甲誤配到含手臂的 arm/suit 網格
+        if target_part in ("core", "helmet", "legs") and any(bad in base for bad in ("_arms", "_arm_", "_undersuit", "_suit")):
             continue
 
         score = 0

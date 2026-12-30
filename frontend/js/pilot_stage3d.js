@@ -17,32 +17,35 @@ function smoothstep(edge0, edge1, x) {
  */
 function applyNaturalStandPose(geometry, slotName) {
   if (!geometry || !geometry.attributes || !geometry.attributes.position) return;
-  const allowSlots = { base: 1.0, undersuit: 1.0, arms: 1.0, core: 0.25 };
-  const strength = allowSlots[slotName];
-  if (!strength) return;
+  if (slotName === 'backpack') return;
+  const isArmSlot = slotName === 'base' || slotName === 'undersuit' || slotName === 'arms';
 
   const pos = geometry.attributes.position;
   const norm = geometry.attributes.normal;
   const shX = 0.195;
   const shY = 1.475;
   const shZ = 0.015;
-  const maxAngZ = 0.80 * strength; // ~45.8 度向下收攏至兩側自然站姿
-  const maxAngX = -0.22 * strength; // 輕微向髖側收回前伸前臂
+  const maxAngZ = 0.80; // ~45.8 度向下收攏至兩側自然站姿
+  const maxAngX = -0.22; // 輕微向髖側收回前伸前臂
+  const minX = isArmSlot ? 0.168 : 0.24;
 
+  let changed = false;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i);
     const z = pos.getZ(i);
     const ax = Math.abs(x);
 
-    // 僅對肩關節外側與手臂高度區間套用平滑權重，軀幹與下肢 100% 不變動
-    if (ax <= 0.168 || y <= 0.96) continue;
-    const wx = slotName === 'core'
-      ? smoothstep(0.205, 0.275, ax)
-      : smoothstep(0.168, 0.255, ax);
+    // 僅對肩關節外側與手臂高度區間套用平滑權重，軀幹與下肢 100% 不變動；
+    // 非手臂部位（如誤含手臂的胸甲／連身服）於 |x| > 0.24 強制套用完全相同的 100% 垂放角度，杜絕四隻手重疊
+    if (ax <= minX || y <= 0.96) continue;
+    const wx = isArmSlot
+      ? smoothstep(0.168, 0.255, ax)
+      : smoothstep(0.24, 0.30, ax);
     const wy = smoothstep(0.96, 1.14, y);
     const w = wx * wy;
     if (w <= 0.0001) continue;
+    changed = true;
 
     const sx = x >= 0 ? 1 : -1;
     const px = sx * shX;
@@ -77,6 +80,7 @@ function applyNaturalStandPose(geometry, slotName) {
       norm.setXYZ(i, nx1, ny2, nz2);
     }
   }
+  if (!changed) return;
   pos.needsUpdate = true;
   if (norm) norm.needsUpdate = true;
   geometry.computeBoundingBox();
