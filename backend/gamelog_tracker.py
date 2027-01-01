@@ -97,6 +97,17 @@ class GameLogLoadoutTracker:
         self._pending_events.clear()
         return out
 
+    def set_game_root(self, game_root: str) -> None:
+        """手動設定《星際公民》頻道目錄以追蹤對應的 Game.log。"""
+        root_str = (game_root or "").strip()
+        if not root_str:
+            return
+        cand = Path(root_str) / "Game.log"
+        if cand != self.log_path:
+            self.log_path = cand if cand.is_file() else None
+            self._offset = 0
+            self._partial = ""
+
     def _resolve_log_path(self) -> Optional[Path]:
         if self._explicit_path is not None:
             return self._explicit_path if self._explicit_path.is_file() else None

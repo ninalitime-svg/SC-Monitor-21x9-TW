@@ -96,6 +96,7 @@ class MonitorServer:
         self.clients: Set[web.WebSocketResponse] = set()
         self.preferences: dict = {
             "telemetry_addr": "127.0.0.1:2942",
+            "game_root": "",
             "style": "unified",  # 單一精裝 21:9 版型
             "show_keybinds": True,
             "auto_follow": True,
@@ -105,6 +106,9 @@ class MonitorServer:
         self._last_snapshot: Optional[dict] = None
         self._ref_data: dict = self._load_reference_data()
         self._load_config()
+
+    def _get_preferred_game_root(self) -> str:
+        return str(self.preferences.get("game_root") or "").strip()
 
     def _load_reference_data(self) -> dict:
         data_dir = get_data_dir()
@@ -126,6 +130,8 @@ class MonitorServer:
             try:
                 cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
                 self.preferences.update(cfg.get("preferences", {}))
+                if self.preferences.get("game_root"):
+                    self.loadout_tracker.set_game_root(self.preferences["game_root"])
             except Exception:
                 pass
         self.preferences["style"] = self._normalize_style(self.preferences.get("style"))
@@ -204,7 +210,7 @@ class MonitorServer:
 
     async def start_live(self, addr: str = "", passphrase: str = "") -> dict:
         await self.simulator.stop()
-        setup = inspect_game_telemetry_setup()
+        setup = inspect_game_telemetry_setup(preferred_root=self._get_preferred_game_root() or None)
         use_addr = addr.strip() or self.preferences.get("telemetry_addr") or "127.0.0.1:2942"
         if not addr.strip() and setup.get("custom_port"):
             use_addr = f"127.0.0.1:{setup['custom_port']}"
@@ -260,6 +266,9 @@ class MonitorServer:
         app.router.add_post("/api/disconnect", self._api_disconnect)
         app.router.add_post("/api/reset-session", self._api_reset_session)
         app.router.add_post("/api/game-setup/enable", self._api_enable_game_cfg)
+        app.router.add_post("/api/setup/browse-folder", self._api_setup_browse_folder)
+        app.router.add_post("/api/setup/inspect", self._api_setup_inspect)
+        app.router.add_post("/api/setup/save", self._api_setup_save)
         app.router.add_post("/api/zh/refresh", self._api_zh_refresh)
         app.router.add_post("/api/preferences", self._api_preferences)
 
@@ -319,7 +328,7 @@ class MonitorServer:
         return web.json_response({"ok": False, "url": ""})
 
     async def _api_status(self, request: web.Request) -> web.Response:
-        setup = inspect_game_telemetry_setup()
+        setup = inspect_game_telemetry_setup(preferred_root=self._get_preferred_game_root() or None)
         safe_setup = {k: v for k, v in setup.items() if k != "passphrase_value"}
         return web.json_response({
             "read_only": True,
@@ -406,14 +415,77 @@ class MonitorServer:
         if not _is_loopback(request.remote or ""):
             return web.json_response({"ok": False, "message": "請於電腦本機執行遊戲設定修改"}, status=403)
         body = await request.json() if request.can_read_body else {}
-        game_root = body.get("game_root", "")
+        game_root = (body.get("game_root") or "").strip()
         if not game_root:
-            setup = inspect_game_telemetry_setup()
+            setup = inspect_game_telemetry_setup(preferred_root=self._get_preferred_game_root() or None)
             game_root = setup.get("game_root", "")
         if not game_root:
-            return web.json_response({"ok": False, "message": "未偵測到《星際公民》安裝目錄"}, status=404)
+            return web.json_response({"ok": False, "message": "未偵測到《星際公民》安裝目錄，請先點選「選擇遊戲目錄」"}, status=404)
         res = enable_user_cfg_telemetry(game_root)
-        return web.json_response(res)
+        self.preferences["game_root"] = game_root
+        self.loadout_tracker.set_game_root(game_root)
+        self._save_config()
+        return web.json_response({**res, "message": "已成功寫入 USER.cfg 並備份原檔為 USER.cfg.bak"})
+
+    async def _api_setup_browse_folder(self, request: web.Request) -> web.Response:
+        if not _is_loopback(request.remote or ""):
+            return web.json_response({"ok": False, "message": "僅限電腦本機操作"}, status=403)
+
+        def _pick() -> str:
+            import subprocess
+            ps_script = (
+                "Add-Type -AssemblyName System.Windows.Forms; "
+                "$dlg = New-Object System.Windows.Forms.FolderBrowserDialog; "
+                "$dlg.Description = '選擇《星際公民》LIVE 或 PTU 遊戲目錄'; "
+                "$dlg.ShowNewFolderButton = $false; "
+                "$top = New-Object System.Windows.Forms.Form; $top.TopMost = $true; "
+                "if ($dlg.ShowDialog($top) -eq 'OK') { [Console]::Out.Write($dlg.SelectedPath) }; "
+                "$top.Dispose()"
+            )
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            proc = subprocess.run(
+                ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=180,
+                creationflags=creationflags,
+            )
+            return (proc.stdout or "").strip()
+
+        try:
+            chosen = await asyncio.to_thread(_pick)
+            if not chosen:
+                return web.json_response({"ok": False, "cancelled": True, "path": ""})
+            return web.json_response({"ok": True, "path": str(Path(chosen))})
+        except Exception as exc:
+            return web.json_response({"ok": False, "message": f"開啟資料夾視窗失敗：{exc}"}, status=500)
+
+    async def _api_setup_inspect(self, request: web.Request) -> web.Response:
+        if not _is_loopback(request.remote or ""):
+            return web.json_response({"ok": False, "message": "僅限電腦本機查詢"}, status=403)
+        body = await request.json() if request.can_read_body else {}
+        game_root = (body.get("game_root") or "").strip()
+        setup = inspect_game_telemetry_setup(preferred_root=game_root or None)
+        safe_setup = {k: v for k, v in setup.items() if k != "passphrase_value"}
+        return web.json_response({"ok": True, "game_setup": safe_setup})
+
+    async def _api_setup_save(self, request: web.Request) -> web.Response:
+        if not _is_loopback(request.remote or ""):
+            return web.json_response({"ok": False, "message": "僅限電腦本機儲存設定"}, status=403)
+        body = await request.json() if request.can_read_body else {}
+        game_root = (body.get("game_root") or "").strip()
+        if not game_root or not Path(game_root).is_dir():
+            return web.json_response({"ok": False, "message": "選擇的目錄不存在"}, status=400)
+        self.preferences["game_root"] = game_root
+        self.loadout_tracker.set_game_root(game_root)
+        self._save_config()
+        setup = inspect_game_telemetry_setup(preferred_root=game_root)
+        safe_setup = {k: v for k, v in setup.items() if k != "passphrase_value"}
+        if not (get_shared_models_dir() / "pilot" / "pilot_base.glb").is_file() and (Path(game_root) / "Data.p4k").is_file():
+            asyncio.create_task(self._preextract_pilot_base())
+        return web.json_response({"ok": True, "game_setup": safe_setup})
 
     async def _api_zh_refresh(self, request: web.Request) -> web.Response:
         if not _is_loopback(request.remote or ""):

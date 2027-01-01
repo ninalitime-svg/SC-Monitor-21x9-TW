@@ -1500,6 +1500,37 @@ function init() {
     await fetch('/api/disconnect', { method: 'POST' });
     $('connectModal').classList.add('hidden');
   };
+  if ($('btnBrowseGameRoot')) {
+    $('btnBrowseGameRoot').onclick = async () => {
+      $('modalSetupStatus').textContent = '正在開啟資料夾選擇視窗，請選取《星際公民》LIVE 或 PTU 目錄…';
+      try {
+        const br = await fetch('/api/setup/browse-folder', { method: 'POST' });
+        const bj = await br.json();
+        if (!bj.ok || !bj.path) {
+          if (bj.cancelled) {
+            await refreshStatus();
+          } else {
+            $('modalSetupStatus').textContent = bj.message || '開啟資料夾視窗失敗';
+          }
+          return;
+        }
+        const sr = await fetch('/api/setup/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ game_root: bj.path }),
+        });
+        const sj = await sr.json();
+        if (sj.ok && sj.game_setup) {
+          const gs = sj.game_setup;
+          $('modalSetupStatus').textContent = `已設定遊戲目錄：${gs.game_root}（Data.p4k ${gs.data_p4k_exists ? '已找到' : '未找到'}｜口令${gs.passphrase_detected ? '已偵測' : '未偵測'}）`;
+        } else {
+          $('modalSetupStatus').textContent = sj.message || '儲存遊戲目錄失敗';
+        }
+      } catch (err) {
+        $('modalSetupStatus').textContent = `設定遊戲目錄失敗：${err}`;
+      }
+    };
+  }
   $('btnEnableCfg').onclick = async () => {
     const r = await fetch('/api/game-setup/enable', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     const j = await r.json();

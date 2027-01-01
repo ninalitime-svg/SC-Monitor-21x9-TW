@@ -30,11 +30,21 @@ DEFAULT_P4K = Path(r"D:\Program Files\RSI\StarCitizen\LIVE\Data.p4k")
 
 
 def resolve_p4k_path(p4k_path: Optional[Path] = None) -> Path:
-    """動態偵測本機《星際公民》Data.p4k 路徑（支援 C／D／E 槽安裝，不再寫死單一硬碟）。"""
+    """動態偵測本機《星際公民》Data.p4k 路徑（支援手動設定 config.json、環境變數、執行中進程與常見磁碟）。"""
     if p4k_path is not None and Path(p4k_path).is_file():
         return Path(p4k_path)
+    preferred_root: Optional[str] = None
     try:
-        setup = inspect_game_telemetry_setup()
+        cfg_file = Path(__file__).resolve().parent.parent / "data" / "config.json"
+        if cfg_file.is_file():
+            cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
+            gr = str((cfg.get("preferences") or {}).get("game_root") or "").strip()
+            if gr:
+                preferred_root = gr
+    except Exception:
+        pass
+    try:
+        setup = inspect_game_telemetry_setup(preferred_root=preferred_root)
         root = setup.get("game_root")
         if root:
             cand = Path(root) / "Data.p4k"

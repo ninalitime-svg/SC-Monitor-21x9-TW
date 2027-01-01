@@ -2,8 +2,10 @@
 """
 game_config.py — 自動偵測《星際公民》安裝目錄、讀取遙測口令與 USER.cfg 遙測開關。
 """
+import os
 import re
 import shutil
+import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -13,8 +15,30 @@ DEFAULT_GAME_ROOTS: List[Path] = [
     Path(r"D:\Program Files\RSI\StarCitizen\PTU"),
     Path(r"C:\Program Files\Roberts Space Industries\StarCitizen\LIVE"),
     Path(r"C:\Program Files\Roberts Space Industries\StarCitizen\PTU"),
+    Path(r"C:\Program Files\RSI\StarCitizen\LIVE"),
+    Path(r"C:\Program Files\RSI\StarCitizen\PTU"),
     Path(r"D:\Roberts Space Industries\StarCitizen\LIVE"),
+    Path(r"D:\Roberts Space Industries\StarCitizen\PTU"),
+    Path(r"D:\Games\Roberts Space Industries\StarCitizen\LIVE"),
+    Path(r"D:\Games\Roberts Space Industries\StarCitizen\PTU"),
+    Path(r"D:\Games\RSI\StarCitizen\LIVE"),
+    Path(r"D:\Games\RSI\StarCitizen\PTU"),
+    Path(r"D:\StarCitizen\LIVE"),
     Path(r"E:\Program Files\RSI\StarCitizen\LIVE"),
+    Path(r"E:\Program Files\RSI\StarCitizen\PTU"),
+    Path(r"E:\Roberts Space Industries\StarCitizen\LIVE"),
+    Path(r"E:\Games\Roberts Space Industries\StarCitizen\LIVE"),
+    Path(r"E:\Games\RSI\StarCitizen\LIVE"),
+    Path(r"E:\StarCitizen\LIVE"),
+    Path(r"F:\Program Files\RSI\StarCitizen\LIVE"),
+    Path(r"F:\Roberts Space Industries\StarCitizen\LIVE"),
+    Path(r"F:\Games\Roberts Space Industries\StarCitizen\LIVE"),
+    Path(r"F:\StarCitizen\LIVE"),
+    Path(r"G:\Program Files\RSI\StarCitizen\LIVE"),
+    Path(r"G:\Roberts Space Industries\StarCitizen\LIVE"),
+    Path(r"G:\Games\Roberts Space Industries\StarCitizen\LIVE"),
+    Path(r"G:\StarCitizen\LIVE"),
+    Path(r"C:\Games\Roberts Space Industries\StarCitizen\LIVE"),
 ]
 
 TELEMETRY_CFG_KEYS: Dict[str, str] = {
@@ -38,11 +62,52 @@ def validate_passphrase(raw: str) -> Optional[str]:
     return s
 
 
+def detect_running_game_root() -> Optional[Path]:
+    """若《星際公民》正在執行，嘗試從進程路徑反查遊戲安裝目錄（支援任意自訂磁碟／資料夾）。"""
+    if os.name != "nt":
+        return None
+    try:
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        proc = subprocess.run(
+            [
+                "powershell",
+                "-NoProfile",
+                "-Command",
+                "Get-Process StarCitizen -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Path",
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=3,
+            creationflags=creationflags,
+        )
+        exe_str = (proc.stdout or "").strip()
+        if exe_str:
+            exe_path = Path(exe_str)
+            # 通常位於 <LIVE|PTU>\Bin64\StarCitizen.exe
+            if exe_path.parent.name.lower() == "bin64":
+                root = exe_path.parent.parent
+                if root.is_dir():
+                    return root
+    except Exception:
+        pass
+    return None
+
+
 def find_game_installs() -> List[Dict[str, str]]:
-    """搜尋本機已安裝的 Star Citizen 頻道目錄。"""
+    """搜尋本機已安裝的 Star Citizen 頻道目錄（支援 SC_GAME_ROOT、執行中進程與常見路徑）。"""
     found: List[Dict[str, str]] = []
     seen = set()
-    for root in DEFAULT_GAME_ROOTS:
+    candidates: List[Path] = []
+    env_root = os.environ.get("SC_GAME_ROOT", "").strip()
+    if env_root:
+        candidates.append(Path(env_root))
+    running_root = detect_running_game_root()
+    if running_root is not None:
+        candidates.append(running_root)
+    candidates.extend(DEFAULT_GAME_ROOTS)
+    for root in candidates:
         if root.is_dir() and str(root).lower() not in seen:
             seen.add(str(root).lower())
             found.append({"channel": root.name, "path": str(root)})
@@ -103,6 +168,8 @@ def inspect_game_telemetry_setup(preferred_root: Optional[str] = None) -> dict:
             "channel": "",
             "game_root": "",
             "installs": installs,
+            "data_p4k_exists": False,
+            "game_log_exists": False,
             "user_cfg_exists": False,
             "switches": {k: False for k in TELEMETRY_CFG_KEYS},
             "all_switches_enabled": False,
@@ -128,6 +195,8 @@ def inspect_game_telemetry_setup(preferred_root: Optional[str] = None) -> dict:
         "channel": root_path.name,
         "game_root": str(root_path),
         "installs": installs,
+        "data_p4k_exists": (root_path / "Data.p4k").is_file(),
+        "game_log_exists": (root_path / "Game.log").is_file(),
         "user_cfg_exists": cfg_path.is_file(),
         "switches": switches,
         "all_switches_enabled": all(switches.values()),
